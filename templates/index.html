@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>Flask Othello</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; }
+    .topbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+    #reset { padding: 6px 10px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
+    #reset:hover { background: #f2f2f2; }
+    #board { display: grid; grid-template-columns: repeat(8, 40px); gap: 4px; }
+    .cell { width: 40px; height: 40px; background: #2e7d32; border-radius: 6px; position: relative; cursor: pointer; }
+    .stone { position: absolute; inset: 6px; border-radius: 50%; box-shadow: inset 0 2px 8px rgba(0,0,0,.3); }
+    .black { background: #111; }
+    .white { background: #eee; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Othello</h1>
+  <div class="topbar">
+    <button id="reset">再試合（リセット）</button>
+    <div id="info" class="muted">Loading...</div>
+    <div id="note" class="muted" style="margin-left:auto;"></div>
+  </div>
+
+  <div id="board"></div>
+
+  <script>
+    async function getState() {
+      const res = await fetch('/api/state'); return res.json();
+    }
+    async function postMove(r, c) {
+      const res = await fetch('/api/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ r, c })
+      });
+      return res.json();
+    }
+    async function postReset() {
+      await fetch('/api/reset', { method: 'POST' });
+      return await getState();
+    }
+
+    function render(state, note) {
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = '';
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          const v = state.board[r][c];
+          if (v !== 0) {
+            const stone = document.createElement('div');
+            stone.className = 'stone ' + (v === 1 ? 'black' : 'white');
+            cell.appendChild(stone);
+          }
+          cell.onclick = async () => {
+            // 自分の番でない / 終局なら無視
+            if (state.gameover || state.turn !== 1) return;
+            const res = await postMove(r, c);
+            if (!res.ok) return;  // 非合法手など
+            render(res, res.note);
+          };
+          boardEl.appendChild(cell);
+        }
+      }
+
+      const { black, white } = state.score;
+      let infoText = state.gameover
+        ? `終局 | ●${black} : ○${white} | ${black>white?'You Win!':black<white?'CPU Wins...':'Draw'}`
+        : (state.turn === 1 ? `あなた(●)の手番 | ●${black} : ○${white}` : `CPU(○) 思考中 | ●${black} : ○${white}`);
+      document.getElementById('info').textContent = infoText;
+      document.getElementById('note').textContent = note || '';
+    }
+
+    document.getElementById('reset').onclick = async () => {
+      const state = await postReset();
+      render(state, '新しい対局を開始');
+    };
+
+    (async () => { render(await getState()); })();
+  </script>
+</body>
+</html>
